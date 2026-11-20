@@ -45,6 +45,7 @@ const EMPLOYEE_NAV = [
   { label: 'My Tasks', path: '/employee/tasks', icon: CheckSquare },
   { label: 'Documents', path: '/employee/documents', icon: FileText },
   { label: 'Tickets', path: '/employee/tickets', icon: Ticket },
+  { label: 'Notifications', path: '/employee/notifications', icon: Bell },
   { label: 'Operations', path: '/employee/operations', icon: ClipboardList },
 ];
 
@@ -54,6 +55,7 @@ const CLIENT_NAV = [
   { label: 'Documents', path: '/client/documents', icon: FileText },
   { label: 'Approvals', path: '/client/approvals', icon: ClipboardCheck },
   { label: 'Support Tickets', path: '/client/tickets', icon: Ticket },
+  { label: 'Notifications', path: '/client/notifications', icon: Bell },
   { label: 'Meetings', path: '/client/meetings', icon: Calendar },
   { label: 'Announcements', path: '/client/announcements', icon: Megaphone },
 ];

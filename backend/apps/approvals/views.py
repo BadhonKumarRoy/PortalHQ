@@ -61,8 +61,20 @@ class ApprovalViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
-        """Automatically set the requester to the current user."""
-        serializer.save(requested_by=self.request.user)
+        """Automatically set the requester to the current user and notify the client."""
+        approval = serializer.save(requested_by=self.request.user)
+        try:
+            from apps.communication.utils import notify_user
+            doc = approval.document
+            client = doc.client if doc else None
+            if client and client.user_account:
+                notify_user(
+                    client.user_account,
+                    "Approval Required",
+                    f"A new deliverable '{doc.title}' has been submitted for your review and sign-off."
+                )
+        except Exception as e:
+            print(f"[Approval Notify Error] {e}")
 
     @action(detail=True, methods=['post', 'patch'], url_path='review')
     def review(self, request, pk=None):
@@ -93,6 +105,19 @@ class ApprovalViewSet(viewsets.ModelViewSet):
         approval.reviewed_by = request.user   # Record who did the review
         approval.reviewed_at = timezone.now() # Record when the review happened
         approval.save()
+
+        # Notify the staff member who requested approval
+        try:
+            from apps.communication.utils import notify_user
+            if approval.requested_by:
+                decision_text = "approved" if new_status == 'APPROVED' else ("rejected" if new_status == 'REJECTED' else "sent back for revision")
+                notify_user(
+                    approval.requested_by,
+                    f"Deliverable {new_status.replace('_', ' ').title()}",
+                    f"Document '{approval.document.title}' was {decision_text} by {request.user.full_name or 'Client'}."
+                )
+        except Exception as e:
+            print(f"[Review Notify Error] {e}")
 
         return Response(
             ApprovalSerializer(approval).data,

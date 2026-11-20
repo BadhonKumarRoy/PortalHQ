@@ -39,6 +39,7 @@ const PAGE_TITLES = {
   '/employee/documents': 'Documents',
   '/employee/tickets': 'My Tickets',
   '/employee/operations': 'Operations',
+  '/employee/notifications': 'Notifications',
   '/client/dashboard': 'Dashboard',
   '/client/projects': 'My Projects',
   '/client/documents': 'Documents',
@@ -47,6 +48,7 @@ const PAGE_TITLES = {
   '/client/tickets/new': 'Create Ticket',
   '/client/meetings': 'Meetings',
   '/client/announcements': 'Announcements',
+  '/client/notifications': 'Notifications',
 };
 
 export default function Header({ onMenuClick }) {
@@ -70,14 +72,21 @@ export default function Header({ onMenuClick }) {
   // Determine the page title from the current URL
   const pageTitle = PAGE_TITLES[location.pathname] || 'PortalHQ';
 
-  // Load unread notification count
+  // Load unread notification count on route change and periodically
   useEffect(() => {
-    getNotifications()
-      .then((res) => {
-        const unread = res.data?.filter((n) => !n.is_read)?.length || 0;
-        setUnreadCount(unread);
-      })
-      .catch(() => {});
+    const fetchUnread = () => {
+      getNotifications()
+        .then((res) => {
+          const list = Array.isArray(res.data) ? res.data : res.data?.results || [];
+          const unread = list.filter((n) => !n.is_read).length;
+          setUnreadCount(unread);
+        })
+        .catch(() => {});
+    };
+
+    fetchUnread();
+    const interval = setInterval(fetchUnread, 30000);
+    return () => clearInterval(interval);
   }, [location.pathname]);
 
   const handleLogout = async () => {
@@ -140,7 +149,13 @@ export default function Header({ onMenuClick }) {
 
   // Determine notification path based on role
   const notifPath =
-    user?.role === 'ADMIN' ? '/organization/communication/notifications' : '#';
+    user?.role === 'ADMIN'
+      ? '/organization/communication/notifications'
+      : user?.role === 'EMPLOYEE'
+      ? '/employee/notifications'
+      : user?.role === 'CLIENT'
+      ? '/client/notifications'
+      : '#';
 
   return (
     <>

@@ -64,14 +64,28 @@ class TicketViewSet(viewsets.ModelViewSet):
         return [IsAuthenticated()]
 
     def perform_create(self, serializer):
-        """Automatically set the creator to the current user."""
+        """Automatically set the creator to the current user and notify relevant parties."""
         user = self.request.user
         extra = {'created_by': user}
         if user.role == 'CLIENT':
             client = user.get_client_profile() if hasattr(user, 'get_client_profile') else getattr(user, 'client_profile', None)
             if client:
                 extra['client'] = client
-        serializer.save(**extra)
+        ticket = serializer.save(**extra)
+
+        try:
+            from apps.communication.utils import notify_user, notify_multiple_users
+            from apps.accounts.models import User
+            if user.role == 'CLIENT':
+                if ticket.assigned_to:
+                    notify_user(ticket.assigned_to, f"New Ticket #{ticket.id}", f"{user.full_name} opened ticket: '{ticket.title}'.")
+                else:
+                    admins = User.objects.filter(role='ADMIN', is_active=True)
+                    notify_multiple_users(admins, f"New Ticket #{ticket.id}", f"{user.full_name} submitted ticket: '{ticket.title}'.")
+            elif user.role in ('ADMIN', 'EMPLOYEE') and ticket.assigned_to and ticket.assigned_to != user:
+                notify_user(ticket.assigned_to, f"Ticket #{ticket.id} Assigned", f"You were assigned to Ticket #{ticket.id}: '{ticket.title}'.")
+        except Exception as e:
+            print(f"[Ticket Notify Error] {e}")
 
     @action(detail=True, methods=['get', 'post'], url_path='comments')
     def comments(self, request, pk=None):
@@ -89,6 +103,21 @@ class TicketViewSet(viewsets.ModelViewSet):
                 author=request.user,
                 content=content
             )
+
+            try:
+                from apps.communication.utils import notify_user
+                snippet = content[:60] + ('...' if len(content) > 60 else '')
+                if request.user.role == 'CLIENT':
+                    target = ticket.assigned_to or ticket.created_by
+                    if target and target != request.user:
+                        notify_user(target, f"New reply on Ticket #{ticket.id}", f"{request.user.full_name}: \"{snippet}\"")
+                else:
+                    client_user = ticket.client.user_account if (ticket.client and ticket.client.user_account) else ticket.created_by
+                    if client_user and client_user != request.user:
+                        notify_user(client_user, f"New reply on Ticket #{ticket.id}", f"{request.user.full_name} from support: \"{snippet}\"")
+            except Exception as e:
+                print(f"[Comment Notify Error] {e}")
+
             serializer = TicketCommentSerializer(comment)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 

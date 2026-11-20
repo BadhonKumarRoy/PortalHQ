@@ -44,6 +44,7 @@ import MyTasks from './pages/employee/tasks/MyTasks';
 import MyDocuments from './pages/employee/documents/MyDocuments';
 import MyTickets from './pages/employee/tickets/MyTickets';
 import Operations from './pages/employee/operations/Operations';
+import EmployeeNotifications from './pages/employee/notifications/MyNotifications';
 
 // --- Client Pages ---
 import ClientDashboard from './pages/client/Dashboard';
@@ -56,6 +57,7 @@ import ClientTicketCreate from './pages/client/tickets/TicketCreate';
 import ClientTicketDetails from './pages/client/tickets/TicketDetails';
 import ClientMeetings from './pages/client/meetings/Meetings';
 import ClientAnnouncements from './pages/client/announcements/Announcements';
+import ClientNotifications from './pages/client/notifications/MyNotifications';
 
 // ============================================================
 // ProtectedRoute: If not logged in, redirect to /login
@@ -162,6 +164,7 @@ function AppRoutes() {
         <Route path="documents" element={<MyDocuments />} />
         <Route path="tickets" element={<MyTickets />} />
         <Route path="operations" element={<Operations />} />
+        <Route path="notifications" element={<EmployeeNotifications />} />
       </Route>
 
       {/* ---- CLIENT routes ---- */}
@@ -183,6 +186,7 @@ function AppRoutes() {
         <Route path="tickets/:id" element={<ClientTicketDetails />} />
         <Route path="meetings" element={<ClientMeetings />} />
         <Route path="announcements" element={<ClientAnnouncements />} />
+        <Route path="notifications" element={<ClientNotifications />} />
       </Route>
 
       {/* Catch-all: redirect unknown URLs to root */}
