@@ -2,7 +2,7 @@
 // Organization Admin - Ticket Details & Threaded Discussion
 // Full ticket view: reassign engineers, change lifecycle status, and reply to client inquiries.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { getTicket, getTicketComments, addComment, updateTicket } from '../../../api/tickets';
 import { getUsers } from '../../../api/auth';
@@ -26,6 +26,7 @@ import {
   Building2,
   UserCheck,
   CheckCircle2,
+  Radio,
 } from 'lucide-react';
 
 export default function TicketDetails() {
@@ -41,6 +42,12 @@ export default function TicketDetails() {
   const [newComment, setNewComment] = useState('');
   const [sendingComment, setSendingComment] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
+
+  const commentsEndRef = useRef(null);
+
+  const scrollToBottom = (behavior = 'smooth') => {
+    commentsEndRef.current?.scrollIntoView({ behavior, block: 'nearest' });
+  };
 
   const fetchTicketData = useCallback(async () => {
     try {
@@ -81,6 +88,39 @@ export default function TicketDetails() {
     fetchTicketData();
   }, [fetchTicketData]);
 
+  // Silent real-time background sync for ticket discussion & status
+  useEffect(() => {
+    if (!id) return;
+
+    const pollComments = async () => {
+      try {
+        const res = await getTicketComments(id);
+        const incoming = Array.isArray(res.data) ? res.data : res.data?.results || [];
+        setComments((prev) => {
+          if (
+            incoming.length !== prev.length ||
+            (incoming.length > 0 && incoming[incoming.length - 1]?.id !== prev[prev.length - 1]?.id)
+          ) {
+            return incoming;
+          }
+          return prev;
+        });
+      } catch (e) {
+        // Silent poll error handling
+      }
+    };
+
+    const interval = setInterval(pollComments, 3500); // Poll every 3.5 seconds
+    return () => clearInterval(interval);
+  }, [id]);
+
+  // Scroll to bottom when comments change
+  useEffect(() => {
+    if (comments.length > 0) {
+      scrollToBottom();
+    }
+  }, [comments.length]);
+
   // Update status or assignee
   const handleUpdate = async (field, value) => {
     setUpdatingStatus(true);
@@ -101,13 +141,25 @@ export default function TicketDetails() {
     e.preventDefault();
     if (!newComment.trim()) return;
 
+    const messageText = newComment.trim();
     setSendingComment(true);
     try {
-      await addComment(id, newComment.trim());
+      const res = await addComment(id, messageText);
       setNewComment('');
       toast.success('Reply posted!');
-      const res = await getTicketComments(id);
-      setComments(Array.isArray(res.data) ? res.data : res.data?.results || []);
+
+      if (res?.data && res.data.id) {
+        setComments((prev) => {
+          if (!prev.some((c) => c.id === res.data.id)) {
+            return [...prev, res.data];
+          }
+          return prev;
+        });
+      } else {
+        const refreshed = await getTicketComments(id);
+        setComments(Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results || []);
+      }
+      setTimeout(() => scrollToBottom(), 100);
     } catch (err) {
       console.error('Reply error:', err);
       toast.error('Failed to post reply.');
@@ -248,10 +300,20 @@ export default function TicketDetails() {
 
       {/* Threaded Discussion */}
       <Card className="p-6">
-        <div className="flex items-center justify-between mb-6 pb-3 border-b border-slate-100">
-          <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
-            <MessageSquare size={16} className="text-blue-600" /> Discussion History ({comments.length})
-          </h2>
+        <div className="flex items-center justify-between mb-6 pb-3 border-b border-slate-100 flex-wrap gap-2">
+          <div className="flex items-center gap-3">
+            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wide flex items-center gap-2">
+              <MessageSquare size={16} className="text-blue-600" /> Discussion History ({comments.length})
+            </h2>
+            <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/60 text-[11px] font-medium text-emerald-700">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+              </span>
+              <span>Live Updates</span>
+            </div>
+          </div>
+
           {ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED' && (
             <Button
               variant="secondary"
@@ -270,7 +332,7 @@ export default function TicketDetails() {
             No replies yet in this thread. Post a response below.
           </div>
         ) : (
-          <div className="space-y-4 mb-6">
+          <div className="space-y-4 mb-6 max-h-[500px] overflow-y-auto pr-2 scroll-smooth">
             {comments.map((comment) => {
               const isMe = comment.author === user?.id;
 
@@ -304,6 +366,7 @@ export default function TicketDetails() {
                 </div>
               );
             })}
+            <div ref={commentsEndRef} />
           </div>
         )}
 

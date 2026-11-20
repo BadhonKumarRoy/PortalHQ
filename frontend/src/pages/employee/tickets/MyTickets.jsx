@@ -2,7 +2,7 @@
 // Employee / Staff - Support Ticket Queue
 // Staff can view customer tickets, update status, claim tickets, and reply to client inquiries.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getTickets, updateTicket, getTicketComments, addComment } from '../../../api/tickets';
 import { useAuth } from '../../../context/AuthContext';
 
@@ -43,6 +43,12 @@ export default function MyTickets() {
   const [newComment, setNewComment] = useState('');
   const [sendingComment, setSendingComment] = useState(false);
 
+  const commentsEndRef = useRef(null);
+
+  const scrollToBottom = (behavior = 'smooth') => {
+    commentsEndRef.current?.scrollIntoView({ behavior, block: 'nearest' });
+  };
+
   const fetchTickets = useCallback(async () => {
     setLoading(true);
     try {
@@ -60,6 +66,39 @@ export default function MyTickets() {
     fetchTickets();
   }, [fetchTickets]);
 
+  // Silent background polling for ticket discussion when modal is open
+  useEffect(() => {
+    if (!selectedTicket?.id) return;
+
+    const pollComments = async () => {
+      try {
+        const res = await getTicketComments(selectedTicket.id);
+        const incoming = Array.isArray(res.data) ? res.data : res.data?.results || [];
+        setComments((prev) => {
+          if (
+            incoming.length !== prev.length ||
+            (incoming.length > 0 && incoming[incoming.length - 1]?.id !== prev[prev.length - 1]?.id)
+          ) {
+            return incoming;
+          }
+          return prev;
+        });
+      } catch (e) {
+        // Silent poll error handling
+      }
+    };
+
+    const interval = setInterval(pollComments, 3500); // Poll every 3.5 seconds
+    return () => clearInterval(interval);
+  }, [selectedTicket?.id]);
+
+  // Auto-scroll when new comments arrive in modal
+  useEffect(() => {
+    if (comments.length > 0 && selectedTicket) {
+      scrollToBottom();
+    }
+  }, [comments.length, selectedTicket]);
+
   // Open ticket discussion
   const handleOpenTicket = async (ticket) => {
     setSelectedTicket(ticket);
@@ -68,6 +107,7 @@ export default function MyTickets() {
       const res = await getTicketComments(ticket.id);
       const cData = Array.isArray(res.data) ? res.data : res.data?.results || [];
       setComments(cData);
+      setTimeout(() => scrollToBottom('auto'), 150);
     } catch (err) {
       console.error('Failed to load comments:', err);
       setComments([]);
@@ -118,13 +158,25 @@ export default function MyTickets() {
     e.preventDefault();
     if (!newComment.trim() || !selectedTicket) return;
 
+    const messageText = newComment.trim();
     setSendingComment(true);
     try {
-      await addComment(selectedTicket.id, newComment.trim());
+      const res = await addComment(selectedTicket.id, messageText);
       setNewComment('');
       toast.success('Reply posted!');
-      const res = await getTicketComments(selectedTicket.id);
-      setComments(Array.isArray(res.data) ? res.data : res.data?.results || []);
+
+      if (res?.data && res.data.id) {
+        setComments((prev) => {
+          if (!prev.some((c) => c.id === res.data.id)) {
+            return [...prev, res.data];
+          }
+          return prev;
+        });
+      } else {
+        const refreshed = await getTicketComments(selectedTicket.id);
+        setComments(Array.isArray(refreshed.data) ? refreshed.data : refreshed.data?.results || []);
+      }
+      setTimeout(() => scrollToBottom(), 100);
     } catch (err) {
       console.error('Error posting comment:', err);
       toast.error('Failed to post reply.');
@@ -332,10 +384,19 @@ export default function MyTickets() {
             </div>
 
             {/* Comments Thread */}
-            <div className="flex-1 overflow-y-auto space-y-3 py-2 pr-1">
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wide">
-                Discussion History ({comments.length})
-              </h4>
+            <div className="flex-1 overflow-y-auto space-y-3 py-2 pr-1 scroll-smooth">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold text-slate-400 uppercase tracking-wide">
+                  Discussion History ({comments.length})
+                </h4>
+                <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200/60 text-[10px] font-medium text-emerald-700">
+                  <span className="relative flex h-1.5 w-1.5">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-emerald-500"></span>
+                  </span>
+                  <span>Live Updates</span>
+                </div>
+              </div>
 
               {loadingComments ? (
                 <div className="py-6 flex justify-center">
@@ -373,6 +434,7 @@ export default function MyTickets() {
                   );
                 })
               )}
+              <div ref={commentsEndRef} />
             </div>
 
             {/* Post Reply */}
